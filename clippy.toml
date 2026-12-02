@@ -1,0 +1,5 @@
+# Copyright © 2026 DevAM. All rights reserved. Licensed under MIT license. See license in the repository root for license information.
+
+# Tests may unwrap and expect; library code may not (workspace lints in Cargo.toml).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

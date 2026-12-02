@@ -1,0 +1,17 @@
+# Copyright © 2026 DevAM. All rights reserved. Licensed under MIT license. See license in the repository root for license information.
+
+# Target matrix (decision record docs/decisions/target-matrix.md). Sync: README.md § Build and test.
+# WebAssembly tests run on plain WASI: wasmtime 51 no longer offers the WASI threads imports (`-S threads`), so a
+# `wasm32-wasip1-threads` test binary cannot start there.
+[target.wasm32-wasip1]
+runner = "wasmtime run"
+
+[alias]
+lint = "clippy --workspace --all-targets --all-features -- -D warnings"
+test-x86 = "test --workspace --release --target i686-pc-windows-msvc"
+test-wasm = "test --workspace --release --target wasm32-wasip1"
+build-wasm-web = "build --workspace --release --lib --target wasm32-unknown-unknown"
+build-arm64 = "build --workspace --release --lib --target aarch64-pc-windows-msvc"
+build-armv7 = "build --workspace --release --lib --target armv7-unknown-linux-gnueabihf"
+build-mcu = "build --workspace --release --lib --no-default-features --target thumbv7em-none-eabihf"
+build-macos = "build --workspace --release --lib --target x86_64-apple-darwin"

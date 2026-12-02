@@ -1,0 +1,20 @@
+# Copyright © 2026 DevAM. All rights reserved. Licensed under MIT license. See license in the repository root for license information.
+
+[package]
+name = "network-inspector-values"
+description = "Value types of network identifiers and time: MAC, EUI-64, IPv4, IPv6, UUID, timestamp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[features]
+default = ["std"]
+# Adds what needs the operating system: Timestamp::now. Decision record docs/decisions/no-std-core.md.
+std = []
+
+[lints]
+workspace = true

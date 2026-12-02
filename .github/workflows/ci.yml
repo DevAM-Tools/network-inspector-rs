@@ -1,0 +1,180 @@
+# Copyright © 2026 DevAM. All rights reserved. Licensed under MIT license. See license in the repository root for license information.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    name: Format, clippy, and docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy lints
+        run: cargo lint
+
+      - name: Build rustdoc without warnings
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps
+
+  test-host:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'windows-latest' && 'i686-pc-windows-msvc' || '' }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run release tests (default features)
+        run: cargo test --workspace --release
+
+      - name: Run release tests (no_std / no default features)
+        run: cargo test --workspace --release --no-default-features
+
+      - name: Run 32-bit Windows x86 tests
+        if: matrix.os == 'windows-latest'
+        run: cargo test-x86
+
+  test-macos-arm64:
+    name: Tests (macOS ARM64)
+    # Runs on main, release tags, and manual triggers to conserve macOS runner minutes on PR commits.
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run release tests (default features)
+        run: cargo test --workspace --release
+
+      - name: Run release tests (no_std / no default features)
+        run: cargo test --workspace --release --no-default-features
+
+  test-wasm:
+    name: WebAssembly (WASI tests + browser build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (WASM targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1, wasm32-unknown-unknown
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Wasmtime 51.0.0
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasmtime@51.0.0
+
+      - name: Run WASI tests under Wasmtime
+        run: cargo test-wasm
+
+      - name: Build browser WebAssembly library
+        run: cargo build-wasm-web
+
+  cross-targets:
+    name: Cross-target builds (ARM64, ARMv7, MCU, macOS)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (cross targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: >-
+            aarch64-pc-windows-msvc,
+            armv7-unknown-linux-gnueabihf,
+            thumbv7em-none-eabihf,
+            x86_64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build ARM64 Windows library
+        run: cargo build-arm64
+
+      - name: Build 32-bit ARM Linux library
+        run: cargo build-armv7
+
+      - name: Build Cortex-M microcontroller library (no_std)
+        run: cargo build-mcu
+
+      - name: Build macOS x64 library
+        run: cargo build-macos
+
+  msrv:
+    name: MSRV build (Rust 1.85)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust 1.85
+        uses: dtolnay/rust-toolchain@1.85
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build workspace with default features
+        run: cargo build --workspace
+
+      - name: Build workspace without default features (no_std)
+        run: cargo build --workspace --no-default-features

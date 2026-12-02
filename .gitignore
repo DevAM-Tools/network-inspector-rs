@@ -1,0 +1,69 @@
+# Copyright © 2026 DevAM. All rights reserved. Licensed under MIT license. See license in the repository root for license information.
+
+# Rust / Cargo build outputs
+# Cargo.lock is intentionally kept tracked for reproducible workspace builds across targets.
+/target/
+**/*.rs.bk
+*.pdb
+
+# Profiling and diagnostic captures
+*.trace
+trace-*.json
+profile.json.gz
+flamegraph*.svg
+perf.data
+perf.data.old
+
+# Local working folders
+/recovery/
+/plans/
+/reviews/
+/councils/
+/docs-repair/
+/illustrations/
+/evolve/
+/todos/
+/reports/
+/requirements/
+/artifacts/
+/.tools/
+
+# Local agent and tool configuration
+/.agents/
+/.claude/
+/.cursor/
+/.github/copilot-instructions.md
+/.github/prompts/
+/.github/skills/
+/AGENTS.md
+/CLAUDE.md
+/custom_instructions.md
+/.config/
+/nuget.config
+/spec/trace.lock
+/spec/trace.ignore
+
+# Local scratch, workspace, and environment files
+commit_message.md
+todo.md
+*.code-workspace
+.env
+.env.*
+!.env.example
+
+# Test results and Python helper caches
+TestResults/
+*.trx
+__pycache__/
+*.py[cod]
+
+# Editors and OS files
+.vs/
+.idea/
+*.swp
+*.swo
+~$*
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
