@@ -588,28 +588,35 @@ fn allocation_of_another_thread_is_not_counted_here() {
     use std::sync::{Arc, Barrier};
     use std::thread;
 
-    let mut here = [0u64; ROUNDS];
-    let mut there = [0u64; ROUNDS];
+    // Share one barrier across all rounds and pass it once before measuring: OS mutex and condition-variable
+    // implementations (such as pthreads on macOS) may heap-allocate once on first use.
+    let gate = Arc::new(Barrier::new(2));
+    let other_gate = Arc::clone(&gate);
+    let other = thread::Builder::new()
+        .name(String::from("no-heap-other"))
+        .spawn(move || {
+            let mut counts = [0u64; ROUNDS];
+            other_gate.wait();
+            for count in &mut counts {
+                other_gate.wait();
+                *count = allocations_during(|| drop(black_box(Vec::<u8>::with_capacity(16))));
+                other_gate.wait();
+            }
+            counts
+        })
+        .expect("start the other thread");
 
-    for (here, there) in here.iter_mut().zip(&mut there) {
-        // The other thread starts before measuring (spawning allocates here) and allocates only after the barrier,
-        // that is while this thread measures; this thread only waits for it inside the measured block.
-        let start = Arc::new(Barrier::new(2));
-        let other_start = Arc::clone(&start);
-        let other = thread::Builder::new()
-            .name(String::from("no-heap-other"))
-            .spawn(move || {
-                other_start.wait();
-                allocations_during(|| drop(black_box(Vec::<u8>::with_capacity(16))))
-            })
-            .expect("start the other thread");
-        let mut joined = None;
-        *here = allocations_during(|| {
-            start.wait();
-            joined = Some(other.join());
+    gate.wait();
+    let mut here = [0u64; ROUNDS];
+    for count in &mut here {
+        // The first wait releases the other thread while measuring is on here; the second waits until its allocation
+        // has completed, so its allocation happens strictly inside this thread's measured window.
+        *count = allocations_during(|| {
+            gate.wait();
+            gate.wait();
         });
-        *there = joined.and_then(Result::ok).unwrap_or(u64::MAX);
     }
+    let there = other.join().expect("join the other thread");
 
     assert_eq!(here.iter().min(), Some(&0), "allocations here per round: {here:?}");
     assert_eq!(there, [1; ROUNDS]);
