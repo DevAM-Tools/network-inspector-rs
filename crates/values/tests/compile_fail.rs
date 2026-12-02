@@ -19,9 +19,10 @@
 
 pub mod common;
 
+use common::artifacts;
 use common::process::{self, ProcessRun};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -66,36 +67,6 @@ impl Drop for SnippetDir {
     }
 }
 
-/// Returns the directory of this test binary: cargo's `deps` folder, which also holds the crate rlib.
-///
-/// # Errors
-/// A text naming the failure when the path of the test binary is unknown.
-fn deps_dir() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|error| format!("path of the test binary: {error}"))?;
-    let parent = exe
-        .parent()
-        .ok_or_else(|| format!("no folder above {}", exe.display()))?;
-    Ok(parent.to_path_buf())
-}
-
-/// Returns the newest `libnetwork_inspector_values-*.rlib` in `deps`: the crate the current cargo run built last.
-///
-/// # Errors
-/// A text naming the failure when `deps` cannot be read or holds no crate rlib.
-fn crate_rlib(deps: &Path) -> Result<PathBuf, String> {
-    let entries = fs::read_dir(deps).map_err(|error| format!("read {}: {error}", deps.display()))?;
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("libnetwork_inspector_values-") && name.ends_with(".rlib")
-        })
-        .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok())
-        .map(|entry| entry.path())
-        .ok_or_else(|| format!("no libnetwork_inspector_values-*.rlib in {}", deps.display()))
-}
-
 /// Creates a fresh, empty directory for one snippet under the temp directory, named by the test, the process id, and
 /// a running number.
 ///
@@ -118,7 +89,7 @@ fn snippet_dir() -> Result<SnippetDir, String> {
 
 /// Compiles `snippet` as a library that uses this crate and returns what `rustc` reported.
 ///
-/// The command is `rustc --edition 2024 --crate-type lib --error-format short -L dependency=<deps> --extern
+/// The command is `rustc --edition 2024 --crate-type lib --error-format short -L dependency=<rlib_dir> --extern
 /// network_inspector_values=<rlib> src.rs`, with `--target` from [`SNIPPET_TARGET`], run inside the snippet directory
 /// so its output stays there. `rustc` comes from `PATH`; under cargo that is the toolchain of the run.
 ///
@@ -126,8 +97,10 @@ fn snippet_dir() -> Result<SnippetDir, String> {
 /// A text naming the failure when the crate rlib is missing, the snippet cannot be written, `rustc` cannot start, or
 /// its run times out.
 fn compile(snippet: &str) -> Result<ProcessRun, String> {
-    let deps = deps_dir()?;
-    let rlib = crate_rlib(&deps)?;
+    let rlib = artifacts::crate_rlib("network_inspector_values")?;
+    let deps = rlib
+        .parent()
+        .ok_or_else(|| format!("no folder above {}", rlib.display()))?;
     let dir = snippet_dir()?;
     fs::write(dir.0.join("src.rs"), snippet).map_err(|error| format!("write snippet: {error}"))?;
     let mut command = Command::new("rustc");

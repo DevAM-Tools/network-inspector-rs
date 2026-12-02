@@ -12,7 +12,6 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT"
 repository = "https://github.com/DevAM-Tools/network-inspector-rs"
-homepage = "https://github.com/DevAM-Tools/network-inspector-rs"
 publish = false
 
 [workspace.dependencies]

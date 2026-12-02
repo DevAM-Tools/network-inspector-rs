@@ -5,8 +5,9 @@
 //! set to German, and once to Arabic, and all three answers are the same.
 //!
 //! Each run starts the example program that the same `cargo test` built: `examples/values-parse` (with the executable
-//! suffix of the target) in the profile folder, the parent of the `deps` folder that holds this test binary. The
-//! example writes each text form with `format_into`, so one answer line shows the character and the byte form at once.
+//! suffix of the target) in Cargo's profile folder, resolved across both flat `deps/` and per-unit
+//! `build/<pkg>/<hash>/out/` layouts. The example writes each text form with `format_into`, so one answer line shows
+//! the character and the byte form at once.
 //!
 //! Run: `cargo test --release`, which builds every example of the package beside the tests. A filtered
 //! `cargo test --release --test culture` builds only the library and this test, not the example: it reuses the
@@ -26,9 +27,9 @@
 
 pub mod common;
 
+use common::artifacts;
 use common::fixtures::{EUI_A_TEXT, IPV4_A_TEXT, IPV6_DOC_TEXT, MAC_A_TEXT, TIME_A_TEXT, UUID_A_TEXT};
 use common::process::{self, ProcessRun};
-use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
@@ -55,32 +56,6 @@ const KINDS_AND_TEXTS: [(&str, &str); 6] = [
 /// and `LC_ALL`, the variables that choose the language, region, and number format of a program on Linux and macOS.
 const LOCALES: [Option<&str>; 3] = [None, Some("de_DE.UTF-8"), Some("ar_SA.UTF-8")];
 
-/// Returns the path of the example `values-parse` that `cargo test` built for this test run: the folder above `deps`
-/// (the folder of this test binary), then `examples`, then `values-parse` with the executable suffix of the target.
-///
-/// # Errors
-/// A text naming the failure when the path of the test binary is unknown or has no folder two levels up, or when no
-/// example program lies at the path; the last names the path and the command that builds it.
-fn example_path() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|error| format!("path of the test binary: {error}"))?;
-    let profile = exe
-        .parent()
-        .and_then(|deps| deps.parent())
-        .ok_or_else(|| format!("no profile folder two levels above {}", exe.display()))?;
-    let example = profile
-        .join("examples")
-        .join(format!("values-parse{}", std::env::consts::EXE_SUFFIX));
-    if example.is_file() {
-        Ok(example)
-    } else {
-        Err(format!(
-            "no example program at {}; build it with `cargo test --release` (unfiltered) or \
-             `cargo build --release --example values-parse` (with the same --target)",
-            example.display()
-        ))
-    }
-}
-
 /// Runs the example `values-parse` with `input` on stdin and, for `locale` `Some`, `LANG` and `LC_ALL` set to it in
 /// the child's own environment; returns what it reported.
 ///
@@ -88,7 +63,7 @@ fn example_path() -> Result<PathBuf, String> {
 /// A text naming the failure when the example program is missing or cannot start, stdin cannot be written, or its run
 /// times out.
 fn run_example(input: &str, locale: Option<&str>) -> Result<ProcessRun, String> {
-    let mut command = Command::new(example_path()?);
+    let mut command = Command::new(artifacts::example_binary("values-parse")?);
     if let Some(locale) = locale {
         // The setting goes only to the child, never to the environment of this process.
         command.env("LANG", locale).env("LC_ALL", locale);

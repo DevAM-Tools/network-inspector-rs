@@ -60,23 +60,13 @@ fn agents_worked_call_3_calendar_fields_and_gap() {
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn agents_worked_call_1_examples_match_quoted_output() {
-    use common::process;
+    use common::{artifacts, process};
     use std::path::PathBuf;
     use std::process::Command;
     use std::time::Duration;
 
     let timeout = Duration::from_secs(30);
-    let exe = std::env::current_exe().unwrap();
-    let examples_dir = exe.parent().and_then(|deps| deps.parent()).unwrap().join("examples");
-    let example_path = |name: &str| -> PathBuf {
-        let path = examples_dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        assert!(
-            path.is_file(),
-            "example `{name}` not found at {}; run `cargo test --release` or `cargo build --release --examples` first",
-            path.display()
-        );
-        path
-    };
+    let example_path = |name: &str| -> PathBuf { artifacts::example_binary(name).expect("prebuilt example binary") };
 
     // Sub-call 1a: `values-core` opening and closing lines.
     let core = process::run(Command::new(example_path("values-core")), timeout).unwrap();
@@ -116,3 +106,126 @@ fn agents_worked_call_1_examples_match_quoted_output() {
          nonsense  refused: not a MAC, EUI-64, IPv4, or IPv6 address\n"
     );
 }
+
+// region: Artifact layout
+
+/// Removes a temporary layout directory when dropped, even when a test fails mid-run.
+#[cfg(not(target_family = "wasm"))]
+struct TempLayoutDir(std::path::PathBuf);
+
+#[cfg(not(target_family = "wasm"))]
+impl Drop for TempLayoutDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Creates a fresh empty directory under the temp directory for testing [`common::artifacts`].
+///
+/// # Errors
+/// A text naming the failure when a stale directory cannot be removed or the new one cannot be created.
+#[cfg(not(target_family = "wasm"))]
+fn temp_layout_dir(label: &str) -> Result<TempLayoutDir, String> {
+    let dir = std::env::temp_dir().join(format!("ni-values-artifacts-{label}-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|error| format!("remove stale {}: {error}", dir.display()))?;
+    }
+    std::fs::create_dir_all(&dir).map_err(|error| format!("create {}: {error}", dir.display()))?;
+    Ok(TempLayoutDir(dir))
+}
+
+/// Infers [`common::artifacts::BuildLayout::Deps`] and [`common::artifacts::BuildLayout::BuildUnit`] for native and
+/// cross-target paths, and refuses paths that match neither layout.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn artifacts_layout_from_exe_recognizes_deps_and_build_unit_layouts() {
+    use common::artifacts::{BuildLayout, layout_from_exe};
+    use std::path::PathBuf;
+
+    let deps_exe = PathBuf::from("target")
+        .join("release")
+        .join("deps")
+        .join("agents_calls-1234");
+    let build_unit_exe = PathBuf::from("target")
+        .join("i686-pc-windows-msvc")
+        .join("release")
+        .join("build")
+        .join("network-inspector-values")
+        .join("7db8c97013000d73")
+        .join("out")
+        .join("agents_calls-7db8c97013000d73.exe");
+    let bad_exe = PathBuf::from("target")
+        .join("release")
+        .join("other")
+        .join("agents_calls");
+
+    assert_eq!(
+        layout_from_exe(&deps_exe),
+        Ok(BuildLayout::Deps {
+            profile_dir: PathBuf::from("target").join("release"),
+            deps_dir: PathBuf::from("target").join("release").join("deps"),
+        })
+    );
+    assert_eq!(
+        layout_from_exe(&build_unit_exe),
+        Ok(BuildLayout::BuildUnit {
+            profile_dir: PathBuf::from("target").join("i686-pc-windows-msvc").join("release"),
+            package_build_dir: PathBuf::from("target")
+                .join("i686-pc-windows-msvc")
+                .join("release")
+                .join("build")
+                .join("network-inspector-values"),
+        })
+    );
+    let err = layout_from_exe(&bad_exe).unwrap_err();
+    assert!(err.contains("unrecognized Cargo layout"), "unexpected error: {err}");
+}
+
+/// Resolves examples and crate `.rlib` files inside a per-unit `build/<pkg>/<hash>/out/` directory tree and reports a
+/// clear error when either artifact is missing.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn artifacts_build_unit_layout_resolves_example_and_rlib() {
+    use common::artifacts::{crate_rlib_in_layout, example_in_layout, layout_from_exe};
+    use std::fs;
+
+    let root = temp_layout_dir("build-unit").unwrap();
+    let profile = root.0.join("release");
+    let test_exe = profile
+        .join("build")
+        .join("network-inspector-values")
+        .join("aaaa")
+        .join("out")
+        .join("compile_fail-aaaa");
+    let lib_out = profile
+        .join("build")
+        .join("network-inspector-values")
+        .join("bbbb")
+        .join("out");
+    let examples_dir = profile.join("examples");
+    fs::create_dir_all(test_exe.parent().unwrap()).unwrap();
+    fs::create_dir_all(&lib_out).unwrap();
+    fs::create_dir_all(&examples_dir).unwrap();
+
+    let layout = layout_from_exe(&test_exe).unwrap();
+    let missing_example = example_in_layout(&layout, "values-core").unwrap_err();
+    assert!(
+        missing_example.contains("values-core"),
+        "unexpected error: {missing_example}"
+    );
+    let missing_rlib = crate_rlib_in_layout(&layout, "network_inspector_values").unwrap_err();
+    assert!(
+        missing_rlib.contains("libnetwork_inspector_values-*.rlib"),
+        "unexpected error: {missing_rlib}"
+    );
+
+    let example_file = examples_dir.join(format!("values-core{}", std::env::consts::EXE_SUFFIX));
+    let rlib_file = lib_out.join("libnetwork_inspector_values-bbbb.rlib");
+    fs::write(&example_file, b"").unwrap();
+    fs::write(&rlib_file, b"").unwrap();
+
+    assert_eq!(example_in_layout(&layout, "values-core"), Ok(example_file));
+    assert_eq!(crate_rlib_in_layout(&layout, "network_inspector_values"), Ok(rlib_file));
+}
+
+// endregion: Artifact layout

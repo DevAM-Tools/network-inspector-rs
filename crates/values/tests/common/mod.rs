@@ -1,8 +1,12 @@
 // Copyright © 2026 DevAM. All rights reserved. Licensed under MIT license. See license in the repository root for license information.
 
 //! What the card test files share: the fixture values of the fixture catalog, the `format_owned` helper for checking
-//! `format_into` buffers, and on hosts that can start processes the routine that runs one child process with a timeout.
+//! `format_into` buffers, and on hosts that can start processes the routines that locate Cargo test artifacts and run
+//! one child process with a timeout.
 
+/// Host-only artifact lookup across Cargo build layouts (decision record `docs/decisions/target-matrix.md`).
+#[cfg(not(target_family = "wasm"))]
+pub mod artifacts;
 pub mod fixtures;
 
 /// Left out on WebAssembly, which cannot start a process (decision record `docs/decisions/target-matrix.md`).
